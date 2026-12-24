@@ -20,6 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { extractTextFromFiles } from "@/lib/extractText";
+import { chunkStudyMaterial, retrieveStudyChunks } from "@/lib/rag";
 import type {
   ChatMessage,
   DifficultyLevel,
@@ -53,6 +54,7 @@ const QUICK_QUESTIONS = [
 ];
 
 const MAX_MATERIAL_LENGTH = 24_000;
+const MAX_RAG_INDEX_LENGTH = 300_000;
 
 export default function StudyBuddyApp() {
   const [material, setMaterial] = useState<string>(SAMPLE_TOPICS[0].content);
@@ -96,12 +98,13 @@ export default function StudyBuddyApp() {
     if (!customQuestion) setQuestion("");
 
     try {
+      const rag = retrieveStudyChunks(material, q, MAX_MATERIAL_LENGTH - 2_000, 8);
       const res = await fetch("/api/study", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "ask",
-          material,
+          material: rag.contextText || material.slice(0, MAX_MATERIAL_LENGTH),
           question: q,
           difficulty,
           history: messages,
@@ -113,7 +116,11 @@ export default function StudyBuddyApp() {
       }
       setMessages([
         ...nextMessages,
-        { role: "assistant", content: data.answer },
+        {
+          role: "assistant",
+          content: data.answer,
+          sources: rag.totalChunks > 0 ? rag.sources : undefined,
+        },
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -131,12 +138,13 @@ export default function StudyBuddyApp() {
     setMastered({});
 
     try {
+      const rag = retrieveStudyChunks(material, "", MAX_MATERIAL_LENGTH - 2_000, 10);
       const res = await fetch("/api/study", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "flashcards",
-          material,
+          material: rag.contextText || material.slice(0, MAX_MATERIAL_LENGTH),
           difficulty,
         }),
       });
@@ -162,12 +170,13 @@ export default function StudyBuddyApp() {
     setAnswers({});
 
     try {
+      const rag = retrieveStudyChunks(material, "", MAX_MATERIAL_LENGTH - 2_000, 10);
       const res = await fetch("/api/study", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "quiz",
-          material,
+          material: rag.contextText || material.slice(0, MAX_MATERIAL_LENGTH),
           difficulty,
         }),
       });
@@ -204,24 +213,25 @@ export default function StudyBuddyApp() {
         return;
       }
 
-      const wasTrimmed = combinedText.length > MAX_MATERIAL_LENGTH;
+      const wasTrimmed = combinedText.length > MAX_RAG_INDEX_LENGTH;
       const finalText = wasTrimmed
-        ? combinedText.slice(0, MAX_MATERIAL_LENGTH)
+        ? combinedText.slice(0, MAX_RAG_INDEX_LENGTH)
         : combinedText;
 
       setMaterial(finalText);
+      const indexedChunks = chunkStudyMaterial(finalText).length;
 
       const parts = [
-        `Loaded ${processedFiles.length} file${
+        `RAG indexed ${processedFiles.length} file${
           processedFiles.length > 1 ? "s" : ""
-        }`,
+        } (${indexedChunks} chunks)`,
       ];
       if (skippedFiles.length > 0) {
         parts.push(`${skippedFiles.length} skipped`);
       }
       if (wasTrimmed) {
         parts.push(
-          `trimmed to ${MAX_MATERIAL_LENGTH.toLocaleString()} chars`
+          `capped at ${MAX_RAG_INDEX_LENGTH.toLocaleString()} chars`
         );
       }
       setUploadStatus(parts.join(" • "));
@@ -318,7 +328,8 @@ export default function StudyBuddyApp() {
             </h2>
             <span className="text-xs text-slate-500">
               {material.length.toLocaleString()} /{" "}
-              {MAX_MATERIAL_LENGTH.toLocaleString()} chars
+              {MAX_RAG_INDEX_LENGTH.toLocaleString()} chars
+              {material.length > MAX_MATERIAL_LENGTH ? " • RAG" : ""}
             </span>
           </div>
 
@@ -395,7 +406,7 @@ export default function StudyBuddyApp() {
           <textarea
             value={material}
             onChange={(e) => setMaterial(e.target.value)}
-            maxLength={MAX_MATERIAL_LENGTH}
+            maxLength={MAX_RAG_INDEX_LENGTH}
             placeholder="Paste notes, type a topic, or drag & drop PDF, PPTX, DOCX, TXT, or MD files here..."
             className="min-h-[240px] flex-1 resize-none rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 text-sm leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
@@ -483,6 +494,22 @@ export default function StudyBuddyApp() {
                         {msg.role === "user" ? "You" : "Study Buddy"}
                       </div>
                       {msg.content}
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-700/60 pt-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300/80">
+                            RAG Sources:
+                          </span>
+                          {msg.sources.slice(0, 4).map((src, sIdx) => (
+                            <span
+                              key={`${src.source}-${sIdx}`}
+                              title={src.snippet}
+                              className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200"
+                            >
+                              {src.source}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

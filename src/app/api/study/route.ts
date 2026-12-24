@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
         .join("\n\n");
 
       const answer = await callGemini({
-        systemInstruction: `You are an encouraging, accurate AI Study Buddy. ${levelGuide} Ground your answer in the student's provided study material when relevant, and use clear bullet points or short paragraphs.`,
+        systemInstruction: `You are an encouraging, accurate AI Study Buddy. ${levelGuide} Ground your answer in the student's provided study material when relevant, cite matching [Source: filename] tags inline when present, and use clear bullet points or short paragraphs.`,
         prompt,
         temperature: 0.4,
       });

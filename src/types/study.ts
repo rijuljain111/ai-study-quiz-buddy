@@ -1,9 +1,16 @@
 export type StudyMode = "ask" | "flashcards" | "quiz";
 export type DifficultyLevel = "beginner" | "exam" | "deep";
 
+export interface CitationSource {
+  source: string;
+  snippet: string;
+  score: number;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  sources?: CitationSource[];
 }
 
 export interface Flashcard {
