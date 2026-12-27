@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGemini } from "@/lib/gemini";
+import { callGemini, MissingApiKeyError } from "@/lib/gemini";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type {
   DifficultyLevel,
@@ -74,6 +74,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const userApiKey = req.headers.get("x-gemini-api-key") || "";
+  const userModel = req.headers.get("x-gemini-model") || undefined;
+
   const difficulty: DifficultyLevel = body.difficulty ?? "exam";
   const levelGuide =
     DIFFICULTY_GUIDANCE[difficulty] ?? DIFFICULTY_GUIDANCE.exam;
@@ -110,6 +113,8 @@ export async function POST(req: NextRequest) {
         .join("\n\n");
 
       const answer = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are an encouraging, accurate AI Study Buddy. ${levelGuide} Ground your answer in the student's provided study material when relevant, cite matching [Source: filename] tags inline when present, and use clear bullet points or short paragraphs.`,
         prompt,
         temperature: 0.4,
@@ -120,6 +125,8 @@ export async function POST(req: NextRequest) {
 
     if (body.mode === "flashcards") {
       const raw = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are an expert study coach. ${levelGuide} Return ONLY a valid JSON array of 6 flashcards. Each item must have exact keys: "front" (concise question or term), "back" (clear, accurate answer), and "tip" (a short memory trick or exam hint).`,
         prompt: `Create 6 high-yield flashcards from this study material or topic:\n\n${material}`,
         jsonOutput: true,
@@ -136,6 +143,8 @@ export async function POST(req: NextRequest) {
 
     if (body.mode === "quiz") {
       const raw = await callGemini({
+        apiKey: userApiKey,
+        model: userModel,
         systemInstruction: `You are an expert exam writer. ${levelGuide} Return ONLY a valid JSON array of 5 multiple-choice questions. Each item must have exact keys: "question" (string), "options" (array of exactly 4 distinct answer strings), "correctIndex" (integer 0 to 3), and "explanation" (1-2 sentences explaining why the correct option is right).`,
         prompt: `Create a 5-question multiple-choice quiz based on this study material or topic:\n\n${material}`,
         jsonOutput: true,
@@ -157,9 +166,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unexpected server error.";
-    const status = message.includes("GEMINI_API_KEY is not configured")
-      ? 500
-      : 502;
+    const status = err instanceof MissingApiKeyError ? 401 : 502;
     return NextResponse.json({ error: message }, { status });
   }
 }
